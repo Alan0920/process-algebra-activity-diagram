@@ -44,8 +44,9 @@ export function buildDiagram(ast, options = {}) {
 
       if (step.type === "sequence") {
         currentExits = buildSteps(step.steps, currentExits);
-      } else if (step.type === "action") {
-        const actNode = addNode("action", {
+      } else if (["action", "object", "accept", "sendSignal", "flowFinal", "activityFinal", "buffer", "dataStore"].includes(step.type)) {
+        const actNode = addNode(step.type, {
+          ...(step.pins ? { pins: step.pins } : {}),
           label: step.label ?? "action",
           ...(step.lane ? { lane: step.lane } : {}),
           ...(step.x !== undefined ? { x: step.x } : {}),
@@ -59,13 +60,14 @@ export function buildDiagram(ast, options = {}) {
         connectMany(currentExits, [decisionNode.id]);
 
         for (const branch of step.branches || []) {
+          const entryIndex = nodes.length;
           const branchExits = buildSteps(branch.body || [], []);
           if (branchExits.length === 0) {
             // 空分支直接從 decision 連到 merge
             addEdge(decisionNode.id, mergeNode.id, branch.condition);
           } else {
             // 分支第一顆節點掛上條件標籤，最後出口連到 merge
-            const firstBranchNodeId = findFirstReachable(branchExits[0]);
+            const firstBranchNodeId = nodes[entryIndex].id;
             addEdge(decisionNode.id, firstBranchNodeId, branch.condition);
             connectMany(branchExits, [mergeNode.id]);
           }
@@ -75,15 +77,16 @@ export function buildDiagram(ast, options = {}) {
         currentExits = [mergeNode.id];
       } else if (step.type === "fork") {
         const forkNode = addNode("fork", { label: "fork" });
-        const joinNode = addNode("join", { label: "join" });
+        const joinNode = addNode("join", { label: "join", condition: step.condition });
         connectMany(currentExits, [forkNode.id]);
 
         for (const branch of step.branches || []) {
+          const entryIndex = nodes.length;
           const branchExits = buildSteps(branch.body || [], []);
           if (branchExits.length === 0) {
             addEdge(forkNode.id, joinNode.id);
           } else {
-            const firstBranchNodeId = findFirstReachable(branchExits[0]);
+            const firstBranchNodeId = nodes[entryIndex].id;
             addEdge(forkNode.id, firstBranchNodeId);
             connectMany(branchExits, [joinNode.id]);
           }
@@ -123,3 +126,4 @@ export function buildDiagram(ast, options = {}) {
 
   return applyLayout(diagram, options);
 }
+
